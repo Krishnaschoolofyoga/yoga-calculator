@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Yoga Monthly Payment Calculator</title>
+  <style>
+    :root { --w: 860px; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 0; padding: 24px; background:#fafafa; color:#111; }
+    .wrap { max-width: var(--w); margin: 0 auto; }
+    h1 { font-size: 22px; margin: 0 0 12px; }
+    p { margin: 8px 0 16px; color:#333; }
+    .card { background:#fff; border:1px solid #e6e6e6; border-radius:14px; padding:16px; box-shadow: 0 1px 4px rgba(0,0,0,0.04); margin: 14px 0; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    label { display:block; font-size: 13px; margin: 0 0 6px; color:#222; }
+    input, select { width:100%; padding:10px 10px; border:1px solid #ddd; border-radius:10px; font-size: 14px; }
+    .classes { display:grid; grid-template-columns: 1fr; gap: 8px; margin-top: 8px; }
+    .chk { display:flex; gap:10px; align-items:flex-start; padding:10px; border:1px solid #eee; border-radius:12px; background:#fcfcfc; }
+    .chk input { width:auto; margin-top: 2px; }
+    .small { font-size: 12px; color:#555; }
+    .row { display:flex; gap: 10px; flex-wrap: wrap; align-items:center; }
+    button { padding: 10px 12px; border:0; border-radius: 12px; background:#111; color:#fff; font-size: 14px; cursor:pointer; }
+    button.secondary { background:#f1f1f1; color:#111; border:1px solid #e3e3e3; }
+    .results { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .box { border:1px solid #eee; border-radius:12px; padding:12px; background:#fff; }
+    .k { font-size: 12px; color:#555; }
+    .v { font-size: 18px; font-weight: 650; margin-top: 2px; }
+    .warn { color:#8a2b2b; background:#fff3f3; border:1px solid #ffd5d5; padding:10px; border-radius:12px; margin-top: 10px; display:none; }
+    .foot { font-size: 12px; color:#666; margin-top: 10px; }
+    code.inline { background:#f1f1f1; padding: 1px 6px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Yoga Monthly Payment Calculator</h1>
+  <p class="small">
+    Choose a month + your weekly pattern (1–3 classes/week). The calculator counts how many of those weekdays occur in the month.
+  </p>
+
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label for="name">Name</label>
+        <input id="name" type="text" placeholder="Your name" autocomplete="name" />
+      </div>
+
+      <div>
+        <label for="month">Month & Year</label>
+        <input id="month" type="month" />
+      </div>
+
+      <div>
+        <label for="price">Drop-in price per class (£)</label>
+        <input id="price" type="number" value="20" min="0" step="0.01" />
+      </div>
+
+      <div>
+        <label for="discount1">Discount for 1 class/week (%)</label>
+        <input id="discount1" type="number" value="0" min="0" max="100" step="0.1" />
+      </div>
+
+      <div>
+        <label for="discount2">Discount for 2 classes/week (%)</label>
+        <input id="discount2" type="number" value="5" min="0" max="100" step="0.1" />
+      </div>
+
+      <div>
+        <label for="discount3">Discount for 3 classes/week (%)</label>
+        <input id="discount3" type="number" value="10" min="0" max="100" step="0.1" />
+      </div>
+    </div>
+
+    <div style="margin-top:14px;">
+      <label>The classes you want to attend (choose 1–3, and keep the same weekly pattern)</label>
+      <div class="classes" id="classList">
+        <!-- checkboxes inserted by JS -->
+      </div>
+      <div class="small" style="margin-top:8px;">
+        Note: “Wednesday Yoga in Peebles” is not open to everyone (you can keep it listed but only offer it to approved students).
+      </div>
+
+      <div class="warn" id="warn"></div>
+
+      <div class="row" style="margin-top:14px;">
+        <button id="calcBtn" type="button">Calculate</button>
+        <button id="resetBtn" class="secondary" type="button">Reset</button>
+        <button id="copyBtn" class="secondary" type="button">Copy summary</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="results">
+      <div class="box">
+        <div class="k">Total classes in month</div>
+        <div class="v" id="totalClasses">—</div>
+      </div>
+      <div class="box">
+        <div class="k">Weekly pattern</div>
+        <div class="v" id="weeklyPattern">—</div>
+      </div>
+      <div class="box">
+        <div class="k">Gross amount</div>
+        <div class="v" id="gross">—</div>
+      </div>
+      <div class="box">
+        <div class="k">Discount</div>
+        <div class="v" id="discount">—</div>
+      </div>
+      <div class="box">
+        <div class="k">Net amount to pay</div>
+        <div class="v" id="net">—</div>
+      </div>
+      <div class="box">
+        <div class="k">Breakdown (classes)</div>
+        <div class="small" id="breakdown">—</div>
+      </div>
+    </div>
+
+    <div class="foot" id="footnote"></div>
+  </div>
+
+</div>
+
+<script>
+  // --- Class definitions (weekday: 0=Sun ... 6=Sat)
+  const CLASSES = [
+    { id: "mon", label: "Monday Evening – Restful Yoga", weekday: 1 },
+    { id: "thu", label: "Thursday Evening – Asana and Swasa", weekday: 4 },
+    { id: "sat", label: "Saturday Morning – German Church", weekday: 6 },
+    { id: "sun", label: "Sunday Morning – Rejuvenating Yoga", weekday: 0 },
+    { id: "wed", label: "Wednesday – Yoga in Peebles", weekday: 3 }
+  ];
+
+  const weekdayName = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+
+  const el = (id) => document.getElementById(id);
+
+  function moneyGBP(n) {
+    if (!isFinite(n)) return "—";
+    return new Intl.NumberFormat("en-GB", { style:"currency", currency:"GBP" }).format(n);
+  }
+
+  function showWarn(msg) {
+    const w = el("warn");
+    if (!msg) { w.style.display="none"; w.textContent=""; return; }
+    w.style.display="block";
+    w.textContent = msg;
+  }
+
+  // Count occurrences of a given weekday in a given month/year.
+  // monthIndex: 0..11
+  function countWeekdayInMonth(year, monthIndex, weekday) {
+    const first = new Date(year, monthIndex, 1);
+    const last = new Date(year, monthIndex + 1, 0); // last day of month
+    let count = 0;
+    for (let d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
+      if (d.getDay() === weekday) count++;
+    }
+    return count;
+  }
+
+  function getSelectedClassIds() {
+    return CLASSES
+      .filter(c => el("cls_" + c.id).checked)
+      .map(c => c.id);
+  }
+
+  function compute() {
+    showWarn("");
+
+    const name = el("name").value.trim();
+    const monthValue = el("month").value; // "YYYY-MM"
+    const price = parseFloat(el("price").value);
+    const d1 = parseFloat(el("discount1").value);
+    const d2 = parseFloat(el("discount2").value);
+    const d3 = parseFloat(el("discount3").value);
+
+    if (!monthValue) {
+      showWarn("Please choose a month and year.");
+      return;
+    }
+    if (!isFinite(price) || price < 0) {
+      showWarn("Please enter a valid class price.");
+      return;
+    }
+
+    const selectedIds = getSelectedClassIds();
+    const perWeek = selectedIds.length;
+
+    if (perWeek < 1 || perWeek > 3) {
+      showWarn("Please choose 1 to 3 classes per week.");
+      return;
+    }
+
+    const [yearStr, monthStr] = monthValue.split("-");
+    const year = parseInt(yearStr, 10);
+    const monthIndex = parseInt(monthStr, 10) - 1; // 0..11
+
+    // Compute total classes in month by summing occurrences of each selected weekday.
+    let totalClasses = 0;
+    const breakdownItems = [];
+
+    selectedIds.forEach(id => {
+      const c = CLASSES.find(x => x.id === id);
+      const cnt = countWeekdayInMonth(year, monthIndex, c.weekday);
+      totalClasses += cnt;
+      breakdownItems.push(`${weekdayName[c.weekday]}: ${cnt} × (${c.label})`);
+    });
+
+    // Discount rate depends on weekly pattern size (1/2/3)
+    const discountRate = (perWeek === 1 ? d1 : (perWeek === 2 ? d2 : d3)) / 100;
+
+    const gross = totalClasses * price;
+    const discountAmt = gross * discountRate;
+    const net = gross - discountAmt;
+
+    // Output
+    el("totalClasses").textContent = totalClasses.toString();
+    el("weeklyPattern").textContent = `${perWeek} class${perWeek>1?"es":""}/week`;
+
+    el("gross").textContent = moneyGBP(gross);
+    el("discount").textContent = `${(discountRate*100).toFixed(1)}%  (${moneyGBP(discountAmt)})`;
+    el("net").textContent = moneyGBP(net);
+
+    el("breakdown").innerHTML = breakdownItems.map(x => "• " + x).join("<br>");
+
+    const monthName = new Date(year, monthIndex, 1).toLocaleString("en-GB", { month:"long", year:"numeric" });
+    el("footnote").textContent =
+      (name ? `${name} — ` : "") + `${monthName}. Price ${moneyGBP(price)} per class.`;
+  }
+
+  function resetAll() {
+    el("name").value = "";
+    el("month").value = "";
+    el("price").value = "20";
+    el("discount1").value = "0";
+    el("discount2").value = "5";
+    el("discount3").value = "10";
+    CLASSES.forEach(c => el("cls_" + c.id).checked = false);
+    ["totalClasses","weeklyPattern","gross","discount","net","breakdown","footnote"].forEach(id => el(id).textContent = "—");
+    showWarn("");
+  }
+
+  async function copySummary() {
+    // build text summary from current output
+    const name = el("name").value.trim();
+    const monthValue = el("month").value || "(month not set)";
+    const selected = getSelectedClassIds().map(id => CLASSES.find(c => c.id===id).label);
+    const text =
+`Yoga Payment Summary
+Name: ${name || "-"}
+Month: ${monthValue}
+Selected weekly classes (${selected.length}): ${selected.length ? selected.join("; ") : "-"}
+Total classes in month: ${el("totalClasses").textContent}
+Gross: ${el("gross").textContent}
+Discount: ${el("discount").textContent}
+Net to pay: ${el("net").textContent}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      showWarn("Copied summary to clipboard.");
+      setTimeout(()=>showWarn(""), 1800);
+    } catch {
+      showWarn("Could not copy automatically. You can select and copy from the results.");
+    }
+  }
+
+  // Render checkbox list
+  function renderClassList() {
+    const holder = el("classList");
+    holder.innerHTML = "";
+    CLASSES.forEach(c => {
+      const div = document.createElement("div");
+      div.className = "chk";
+      div.innerHTML = `
+        <input type="checkbox" id="cls_${c.id}" />
+        <div>
+          <div><strong>${c.label}</strong></div>
+          <div class="small">${weekdayName[c.weekday]}</div>
+        </div>
+      `;
+      holder.appendChild(div);
+    });
+
+    // Optional: enforce max 3 selections live
+    holder.addEventListener("change", () => {
+      const selected = getSelectedClassIds();
+      if (selected.length > 3) {
+        // undo the last change (best effort)
+        // find any checked box beyond 3 and uncheck
+        const extra = selected.slice(3);
+        extra.forEach(id => el("cls_" + id).checked = false);
+        showWarn("Maximum 3 classes per week. (Extra selections were removed.)");
+      } else {
+        showWarn("");
+      }
+    });
+  }
+
+  renderClassList();
+
+  el("calcBtn").addEventListener("click", compute);
+  el("resetBtn").addEventListener("click", resetAll);
+  el("copyBtn").addEventListener("click", copySummary);
+</script>
+</body>
+</html>
