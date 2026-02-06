@@ -27,7 +27,8 @@
     .v { font-size: 18px; font-weight: 650; margin-top: 2px; }
     .warn { color:#8a2b2b; background:#fff3f3; border:1px solid #ffd5d5; padding:10px; border-radius:12px; margin-top: 10px; display:none; }
     .foot { font-size: 12px; color:#666; margin-top: 10px; }
-    code.inline { background:#f1f1f1; padding: 1px 6px; border-radius: 8px; }
+    .inlineRow { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .pill { padding:8px 10px; border:1px solid #eee; border-radius:12px; background:#fcfcfc; }
   </style>
 </head>
 <body>
@@ -55,26 +56,49 @@
       </div>
 
       <div>
-        <label for="discount1">Discount for 1 class/week (%)</label>
+        <label for="bookingType">Booking type</label>
+        <select id="bookingType">
+          <option value="dropin">Drop-in (no discount)</option>
+          <option value="monthly">Monthly block booking (discount applies)</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="discount1">Monthly block discount: 1 class/week (%)</label>
         <input id="discount1" type="number" value="0" min="0" max="100" step="0.1" />
       </div>
 
       <div>
-        <label for="discount2">Discount for 2 classes/week (%)</label>
+        <label for="discount2">Monthly block discount: 2 classes/week (%)</label>
         <input id="discount2" type="number" value="5" min="0" max="100" step="0.1" />
       </div>
 
       <div>
-        <label for="discount3">Discount for 3 classes/week (%)</label>
+        <label for="discount3">Monthly block discount: 3 classes/week (%)</label>
         <input id="discount3" type="number" value="10" min="0" max="100" step="0.1" />
       </div>
+
+      <div>
+        <label for="annualExtra">Extra discount for 12-month commitment (%)</label>
+        <input id="annualExtra" type="number" value="5" min="0" max="100" step="0.1" />
+      </div>
+
+      <div class="pill">
+        <div class="inlineRow">
+          <input id="annualCommit" type="checkbox" style="width:auto;" />
+          <label for="annualCommit" style="margin:0;">I commit for 12 months (extra discount)</label>
+        </div>
+        <div class="small" style="margin-top:6px;">
+          Extra discount applies only with Monthly block booking.
+        </div>
+      </div>
+
     </div>
 
     <div style="margin-top:14px;">
       <label>The classes you want to attend (choose 1–3, and keep the same weekly pattern)</label>
-      <div class="classes" id="classList">
-        <!-- checkboxes inserted by JS -->
-      </div>
+      <div class="classes" id="classList"></div>
+
       <div class="small" style="margin-top:8px;">
         Note: “Wednesday Yoga in Peebles” is not open to everyone (you can keep it listed but only offer it to approved students).
       </div>
@@ -133,7 +157,6 @@
   ];
 
   const weekdayName = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-
   const el = (id) => document.getElementById(id);
 
   function moneyGBP(n) {
@@ -149,10 +172,9 @@
   }
 
   // Count occurrences of a given weekday in a given month/year.
-  // monthIndex: 0..11
   function countWeekdayInMonth(year, monthIndex, weekday) {
     const first = new Date(year, monthIndex, 1);
-    const last = new Date(year, monthIndex + 1, 0); // last day of month
+    const last = new Date(year, monthIndex + 1, 0);
     let count = 0;
     for (let d = new Date(first); d <= last; d.setDate(d.getDate() + 1)) {
       if (d.getDay() === weekday) count++;
@@ -170,34 +192,32 @@
     showWarn("");
 
     const name = el("name").value.trim();
-    const monthValue = el("month").value; // "YYYY-MM"
+    const monthValue = el("month").value;
     const price = parseFloat(el("price").value);
+
+    const bookingType = el("bookingType").value; // dropin | monthly
+    const annualCommit = el("annualCommit").checked;
+
     const d1 = parseFloat(el("discount1").value);
     const d2 = parseFloat(el("discount2").value);
     const d3 = parseFloat(el("discount3").value);
+    const annualExtra = parseFloat(el("annualExtra").value);
 
-    if (!monthValue) {
-      showWarn("Please choose a month and year.");
-      return;
-    }
-    if (!isFinite(price) || price < 0) {
-      showWarn("Please enter a valid class price.");
-      return;
-    }
+    if (!monthValue) return showWarn("Please choose a month and year.");
+    if (!isFinite(price) || price < 0) return showWarn("Please enter a valid class price.");
 
     const selectedIds = getSelectedClassIds();
     const perWeek = selectedIds.length;
 
-    if (perWeek < 1 || perWeek > 3) {
-      showWarn("Please choose 1 to 3 classes per week.");
-      return;
-    }
+    if (perWeek < 1 || perWeek > 3) return showWarn("Please choose 1 to 3 classes per week.");
+    // rule: no more than 3/week is already enforced live, but keep a hard check too:
+    if (perWeek > 3) return showWarn("Maximum is 3 classes per week.");
 
     const [yearStr, monthStr] = monthValue.split("-");
     const year = parseInt(yearStr, 10);
-    const monthIndex = parseInt(monthStr, 10) - 1; // 0..11
+    const monthIndex = parseInt(monthStr, 10) - 1;
 
-    // Compute total classes in month by summing occurrences of each selected weekday.
+    // Compute total classes in month
     let totalClasses = 0;
     const breakdownItems = [];
 
@@ -208,22 +228,49 @@
       breakdownItems.push(`${weekdayName[c.weekday]}: ${cnt} × (${c.label})`);
     });
 
-    // Discount rate depends on weekly pattern size (1/2/3)
-    const discountRate = (perWeek === 1 ? d1 : (perWeek === 2 ? d2 : d3)) / 100;
-
     const gross = totalClasses * price;
+
+    // --- DISCOUNT RULES (your requirements)
+    // 1) Drop-in: no discount
+    // 2) Monthly block: discount depends on 1/2/3 per week
+    // 3) 12-month commitment: extra discount on top (only with monthly block)
+    let baseDiscountPct = 0;
+
+    if (bookingType === "monthly") {
+      baseDiscountPct = (perWeek === 1 ? d1 : (perWeek === 2 ? d2 : d3));
+    } else {
+      baseDiscountPct = 0;
+    }
+
+    let extraDiscountPct = 0;
+    if (bookingType === "monthly" && annualCommit) {
+      extraDiscountPct = isFinite(annualExtra) ? annualExtra : 0;
+    }
+
+    let totalDiscountPct = baseDiscountPct + extraDiscountPct;
+    if (!isFinite(totalDiscountPct) || totalDiscountPct < 0) totalDiscountPct = 0;
+    if (totalDiscountPct > 100) totalDiscountPct = 100;
+
+    const discountRate = totalDiscountPct / 100;
     const discountAmt = gross * discountRate;
     const net = gross - discountAmt;
 
     // Output
     el("totalClasses").textContent = totalClasses.toString();
     el("weeklyPattern").textContent = `${perWeek} class${perWeek>1?"es":""}/week`;
-
     el("gross").textContent = moneyGBP(gross);
-    el("discount").textContent = `${(discountRate*100).toFixed(1)}%  (${moneyGBP(discountAmt)})`;
+
+    const discountLabelParts = [];
+    if (bookingType === "dropin") discountLabelParts.push("Drop-in: 0%");
+    if (bookingType === "monthly") discountLabelParts.push(`Monthly block: ${baseDiscountPct.toFixed(1)}%`);
+    if (bookingType === "monthly" && annualCommit) discountLabelParts.push(`12-month extra: ${extraDiscountPct.toFixed(1)}%`);
+
+    el("discount").textContent = `${totalDiscountPct.toFixed(1)}%  (${moneyGBP(discountAmt)})`;
     el("net").textContent = moneyGBP(net);
 
-    el("breakdown").innerHTML = breakdownItems.map(x => "• " + x).join("<br>");
+    el("breakdown").innerHTML =
+      breakdownItems.map(x => "• " + x).join("<br>") +
+      `<br><br><span class="small">${discountLabelParts.join(" + ")}</span>`;
 
     const monthName = new Date(year, monthIndex, 1).toLocaleString("en-GB", { month:"long", year:"numeric" });
     el("footnote").textContent =
@@ -234,23 +281,33 @@
     el("name").value = "";
     el("month").value = "";
     el("price").value = "20";
+    el("bookingType").value = "dropin";
+    el("annualCommit").checked = false;
+
     el("discount1").value = "0";
     el("discount2").value = "5";
     el("discount3").value = "10";
+    el("annualExtra").value = "5";
+
     CLASSES.forEach(c => el("cls_" + c.id).checked = false);
     ["totalClasses","weeklyPattern","gross","discount","net","breakdown","footnote"].forEach(id => el(id).textContent = "—");
     showWarn("");
   }
 
   async function copySummary() {
-    // build text summary from current output
     const name = el("name").value.trim();
     const monthValue = el("month").value || "(month not set)";
     const selected = getSelectedClassIds().map(id => CLASSES.find(c => c.id===id).label);
+
+    const bookingType = el("bookingType").value === "dropin" ? "Drop-in" : "Monthly block";
+    const annualCommit = el("annualCommit").checked ? "Yes" : "No";
+
     const text =
 `Yoga Payment Summary
 Name: ${name || "-"}
 Month: ${monthValue}
+Booking type: ${bookingType}
+12-month commitment: ${annualCommit}
 Selected weekly classes (${selected.length}): ${selected.length ? selected.join("; ") : "-"}
 Total classes in month: ${el("totalClasses").textContent}
 Gross: ${el("gross").textContent}
@@ -265,7 +322,6 @@ Net to pay: ${el("net").textContent}`;
     }
   }
 
-  // Render checkbox list
   function renderClassList() {
     const holder = el("classList");
     holder.innerHTML = "";
@@ -282,12 +338,10 @@ Net to pay: ${el("net").textContent}`;
       holder.appendChild(div);
     });
 
-    // Optional: enforce max 3 selections live
+    // enforce max 3 selections live
     holder.addEventListener("change", () => {
       const selected = getSelectedClassIds();
       if (selected.length > 3) {
-        // undo the last change (best effort)
-        // find any checked box beyond 3 and uncheck
         const extra = selected.slice(3);
         extra.forEach(id => el("cls_" + id).checked = false);
         showWarn("Maximum 3 classes per week. (Extra selections were removed.)");
@@ -297,8 +351,17 @@ Net to pay: ${el("net").textContent}`;
     });
   }
 
-  renderClassList();
+  // If booking type is drop-in, uncheck annual commit and keep it disabled
+  function syncAnnualCommitUI() {
+    const isMonthly = el("bookingType").value === "monthly";
+    el("annualCommit").disabled = !isMonthly;
+    if (!isMonthly) el("annualCommit").checked = false;
+  }
 
+  renderClassList();
+  syncAnnualCommitUI();
+
+  el("bookingType").addEventListener("change", syncAnnualCommitUI);
   el("calcBtn").addEventListener("click", compute);
   el("resetBtn").addEventListener("click", resetAll);
   el("copyBtn").addEventListener("click", copySummary);
